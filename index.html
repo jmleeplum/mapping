@@ -48,7 +48,7 @@
   .dd .lt{ display:inline-flex; width:17px; height:17px; border-radius:50%; background:#4f6b8f; color:#fff; font-size:10px; font-weight:800; align-items:center; justify-content:center; }
   #lockBtn{ margin-left:auto; padding:6px 10px; border:1px solid var(--border); border-radius:7px; background:var(--panel2); color:var(--text); cursor:pointer; font:inherit; font-size:12px; }
   .layout{ flex:1; display:flex; min-height:0; position:relative; overflow:hidden; z-index:0; }
-  #sidebar{ position:relative; z-index:1300; width:340px; min-width:340px; border-left:1px solid var(--border); background:var(--panel); display:flex; flex-direction:column; overflow:hidden; }
+  #sidebar{ position:relative; z-index:1300; width:340px; min-width:340px; border-right:1px solid var(--border); background:var(--panel); display:flex; flex-direction:column; overflow:hidden; }
   #syncInfo{ padding:8px 12px; font-size:11px; color:var(--text-dim); border-bottom:1px solid var(--border); line-height:1.5; }
   #catFilters{ padding:10px 12px; border-bottom:1px solid var(--border); max-height:250px; flex-shrink:0; overflow-y:auto; }
   #catFilters .fgl{ font-size:10.5px; color:var(--text-dim); margin:6px 0 4px; font-weight:700; }
@@ -78,7 +78,7 @@
   .cluster-icon{ background:transparent; border:none; }
   .cluster-icon div{ width:100%; height:100%; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:700; font-size:12px; border:2px solid rgba(255,255,255,.5); }
   .pin{ background:transparent; border:0; }
-  #detailPanel{ position:absolute; top:0; right:340px; width:380px; max-width:92vw; height:100%; background:var(--panel); border-left:1px solid var(--border); z-index:1200;
+  #detailPanel{ position:absolute; top:0; right:0; width:380px; max-width:92vw; height:100%; background:var(--panel); border-left:1px solid var(--border); z-index:1200;
     transform:translateX(100%); transition:transform .22s ease; display:flex; flex-direction:column; }
   #detailPanel.open{ transform:none; box-shadow:-8px 0 24px rgba(0,0,0,.25); }
   #detailHeader{ padding:16px 18px 12px; border-bottom:1px solid var(--border); position:relative; }
@@ -125,7 +125,7 @@
   ::-webkit-scrollbar-thumb{ background:var(--border); border-radius:4px; }
   #menuBtn{ display:none; align-items:center; justify-content:center; width:30px; height:30px; border-radius:7px; border:1px solid var(--border); background:var(--panel2); color:var(--text); cursor:pointer; flex-shrink:0; }
   @media (max-width:820px){
-    #sidebar{ position:absolute; right:0; height:100%; transform:translateX(100%); transition:transform .2s; width:min(340px,92vw); min-width:0; }
+    #sidebar{ position:absolute; left:0; height:100%; transform:translateX(-100%); transition:transform .2s; width:min(340px,92vw); min-width:0; }
     #sidebar.open{ transform:translateX(0); }
     #detailPanel{ width:100%; max-width:100%; right:0; top:auto; bottom:0; height:55%; border-left:0; border-top:1px solid var(--border); transform:translateY(100%); }
     .dd > button{ min-width:0; }
@@ -157,6 +157,12 @@
 </header>
 
 <div class="layout">
+  <div id="sidebar">
+    <div id="syncInfo"></div>
+    <div id="catFilters"></div>
+    <div id="listHead"><span id="viewCount" aria-live="polite"></span><button id="fitAll" type="button"></button></div>
+    <div id="list"></div>
+  </div>
   <div id="map"></div>
   <div id="detailPanel">
     <div id="detailHeader">
@@ -167,12 +173,6 @@
       <button id="zoomBtn">이 위치로 확대</button>
     </div>
     <div id="detailBody"></div>
-  </div>
-  <div id="sidebar">
-    <div id="syncInfo"></div>
-    <div id="catFilters"></div>
-    <div id="listHead"><span id="viewCount" aria-live="polite"></span><button id="fitAll" type="button"></button></div>
-    <div id="list"></div>
   </div>
 </div>
 
