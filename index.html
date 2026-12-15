@@ -123,6 +123,10 @@
   .src-line a, .tl-extra a{ color:var(--accent); text-decoration:none; }
   ::-webkit-scrollbar{ width:8px; height:8px; }
   ::-webkit-scrollbar-thumb{ background:var(--border); border-radius:4px; }
+  .legend{ background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 11px; font-size:12px; line-height:1; box-shadow:0 2px 8px rgba(0,0,0,.25); }
+  .legend div{ display:flex; align-items:center; gap:7px; padding:3px 0; white-space:nowrap; }
+  .legend i{ width:11px; height:11px; border-radius:50%; flex-shrink:0; }
+  .detail-open .leaflet-bottom.leaflet-right{ right:380px; }
   .list-ctl{ display:none; }
   .leaflet-bar.list-ctl a{ font-size:18px; font-weight:700; }
   #sideClose{ display:none; align-items:center; justify-content:space-between; padding:8px 12px; border-bottom:1px solid var(--border); font-size:13px; font-weight:700; }
@@ -133,6 +137,7 @@
     #detailPanel{ width:100%; max-width:100%; right:0; top:auto; bottom:0; height:55%; border-left:0; border-top:1px solid var(--border); transform:translateY(100%); }
     .dd > button{ min-width:0; }
     .list-ctl{ display:block; }
+    .detail-open .leaflet-bottom.leaflet-right{ right:0; bottom:55%; }
     #sideClose{ display:flex; }
   }
   #zoomBtn{ margin-top:9px; padding:7px 9px; border:1px solid var(--border); border-radius:7px; background:var(--panel); color:var(--text); cursor:pointer; font:inherit; font-size:12px; }
@@ -384,6 +389,15 @@
     vGray.addTo(map);
     L.control.layers({ '브이월드 회색 백지도': vGray, '브이월드 일반지도': vBase, '브이월드 위성 + 지명': vSat, '간략지도': simple }, { '도로·지하철 표기': vLabels }, { position: 'topright' }).addTo(map);
     L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
+    // 섹터 색 범례: 지금 지도 화면에 보이는 섹터만
+    var legend = L.control({ position: 'bottomright' }), legendBox = null;
+    legend.onAdd = function () { legendBox = L.DomUtil.create('div', 'legend'); legendBox.style.display = 'none'; L.DomEvent.disableClickPropagation(legendBox); return legendBox; };
+    legend.addTo(map);
+    function drawLegend(idx) {
+      var seen = {}; idx.forEach(function (i) { seen[DATA[i].sector] = colorFor(DATA[i]); });
+      legendBox.innerHTML = sectors.filter(function (s) { return seen[s]; }).map(function (s) { return '<div><i style="background:' + seen[s] + '"></i>' + esc(s) + '</div>'; }).join('');
+      legendBox.style.display = legendBox.innerHTML ? '' : 'none';
+    }
     map.on('baselayerchange', function (e) { map.setMaxZoom(e.layer === vGray ? 18 : e.layer === simple ? 20 : 19); });
 
     // 핀: 색 = 섹터, 가운데 글자 = 자료(레이어), 위치 근사 = 흐린 점선
@@ -460,6 +474,7 @@
       if (go) { fitAll(); return; }
       document.getElementById('viewCount').textContent = '지도 화면에 보이는 ' + view.length.toLocaleString() + '건' + (missing.length ? ' · 좌표 미확인 ' + missing.length.toLocaleString() + '건' : '');
       var fa = document.getElementById('fitAll'); fa.textContent = '전체 ' + passed.length.toLocaleString() + '건 보기'; fa.style.display = passed.length > view.length ? '' : 'none';
+      drawLegend(view);
       view = view.concat(missing);
       var old = rowOf[selectedIndex], keep = old ? old.offsetTop - listEl.scrollTop : null;
       listEl.innerHTML = ''; rendered = 0; rowOf = {};
@@ -492,7 +507,7 @@
     // 상세 패널
     var panel = document.getElementById('detailPanel');
     function kv(label, value, wide) { return value ? '<div class="kv' + (wide ? ' wide' : '') + '"><div class="k">' + esc(label) + '</div><div class="v">' + linkify(value) + '</div></div>' : ''; }
-    function closeDetail() { panel.classList.remove('open'); if (rowOf[selectedIndex]) rowOf[selectedIndex].classList.remove('selected'); selectedIndex = -1; highlight(null); }
+    function closeDetail() { panel.classList.remove('open'); panel.parentNode.classList.remove('detail-open'); if (rowOf[selectedIndex]) rowOf[selectedIndex].classList.remove('selected'); selectedIndex = -1; highlight(null); }
     function extraLines(list) { return list.map(function (p) { return '<div class="tl-extra"><b>' + esc(p[0]) + '</b> ' + linkify(p[1]) + '</div>'; }).join(''); }
     function selectBuilding(i, fromMap) {
       if (rowOf[selectedIndex]) rowOf[selectedIndex].classList.remove('selected');
@@ -545,7 +560,7 @@
       }
       html += '<div class="src-line">자료: ' + esc(L0.source || '') + '</div>';
       document.getElementById('detailBody').innerHTML = html;
-      panel.classList.add('open');
+      panel.classList.add('open'); panel.parentNode.classList.add('detail-open');
       if (window.matchMedia('(max-width:820px)').matches) document.getElementById('sidebar').classList.remove('open');
       highlight(d); if (hasLoc(d)) reveal(d);
     }
