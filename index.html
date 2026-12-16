@@ -133,6 +133,19 @@
   .legend div{ display:flex; align-items:center; gap:7px; padding:3px 0; white-space:nowrap; }
   .legend i{ width:11px; height:11px; border-radius:50%; flex-shrink:0; }
   .detail-open .leaflet-bottom.leaflet-right{ right:380px; }
+  .leaflet-bar.land-ctl a{ width:44px; font-size:12px; font-weight:700; }
+  .leaflet-bar.land-ctl a.on{ background:#e11d1d; color:#fff; }
+  .land-mode.leaflet-container, .land-mode .leaflet-interactive{ cursor:crosshair; }
+  .land-box{ width:250px; background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:8px; box-shadow:0 2px 10px rgba(0,0,0,.3); font-size:12px; line-height:1.45; }
+  .land-box .sum{ padding:9px 11px; }
+  .land-box .sum b{ display:block; font-size:15px; }
+  .land-box .sum small, .land-box .foot{ color:var(--text-dim); font-size:10.5px; }
+  .land-box .msg{ color:#e8a33d; font-size:11px; }
+  .land-box ul{ margin:0; padding:0; list-style:none; max-height:150px; overflow-y:auto; border-top:1px solid var(--border); }
+  .land-box li{ display:flex; align-items:center; gap:6px; padding:4px 6px 4px 11px; }
+  .land-box li span:first-child{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .land-box button{ border:0; background:none; color:var(--accent); font:inherit; cursor:pointer; padding:2px 5px; white-space:nowrap; flex-shrink:0; }
+  .land-box .foot{ display:flex; justify-content:space-between; align-items:center; gap:6px; padding:5px 6px 6px 11px; border-top:1px solid var(--border); }
   .list-ctl{ display:none; }
   .leaflet-bar.list-ctl a{ font-size:18px; font-weight:700; }
   #sideClose{ display:none; align-items:center; justify-content:space-between; padding:8px 12px; border-bottom:1px solid var(--border); font-size:13px; font-weight:700; }
@@ -145,6 +158,9 @@
     .search-open .count{ display:none; }
     .list-ctl{ display:block; }
     .detail-open .leaflet-bottom.leaflet-right{ right:0; bottom:55%; }
+    .detail-open .leaflet-bottom.leaflet-left{ bottom:55%; }
+    .land-box{ width:210px; }
+    .land-box ul{ max-height:104px; }
     #sideClose{ display:flex; }
   }
   #zoomBtn{ margin-top:9px; padding:7px 9px; border:1px solid var(--border); border-radius:7px; background:var(--panel); color:var(--text); cursor:pointer; font:inherit; font-size:12px; }
@@ -466,7 +482,7 @@
       if (!hasLoc(d)) return null;
       var m = L.marker([d.lat, d.lng], { icon: pinIcon(d) });
       m.bindTooltip(esc(d.name), { direction: 'top', offset: [0, -30] });
-      m.on('click', function () { selectBuilding(i, true); });
+      m.on('click', function () { if (landOn) pickPin(d); else selectBuilding(i, true); });
       return m;
     });
     map.addLayer(clusterGroup);
@@ -664,7 +680,93 @@
     };
     listCtl.addTo(map);
     document.querySelector('#sideClose button').onclick = function () { sidebar.classList.remove('open'); };
-    map.on('click', function () { sidebar.classList.remove('open'); });
+    map.on('click', function (e) { sidebar.classList.remove('open'); if (landOn) pickAt(e.latlng); });
+
+    // ---------- 지적도 · 필지 면적 합산(브이월드에서 그때그때 받아 옴) ----------
+    var LAND_Z = 17, landOn = false, cadOn = false, picked = [], waiting = 0, landMsg = '', turn = 0;
+    map.createPane('cadastre').style.zIndex = 250; map.getPane('cadastre').style.pointerEvents = 'none';
+    var LN = 'lp_pa_cbnd_bubun,lp_pa_cbnd_bonbun';
+    var cad = L.tileLayer.wms('https://api.vworld.kr/req/wms', { layers: LN, styles: LN, format: 'image/png', transparent: true, version: '1.3.0', key: cfg.vworld, domain: cfg.domain, pane: 'cadastre', minZoom: LAND_Z, maxZoom: 20 });
+    var landCtl = L.control({ position: 'topleft' }), cadBtn, sumBtn;
+    landCtl.onAdd = function () {
+      var box = L.DomUtil.create('div', 'leaflet-bar leaflet-control land-ctl');
+      box.innerHTML = '<a href="#" role="button" title="지적도 켜기·끄기" aria-pressed="false">지적도</a><a href="#" role="button" title="필지를 눌러 면적 합산" aria-pressed="false">면적합</a>';
+      cadBtn = box.children[0]; sumBtn = box.children[1]; L.DomEvent.disableClickPropagation(box);
+      cadBtn.onclick = function (e) { e.preventDefault(); setCad(!cadOn); if (!cadOn) setLand(false); };
+      sumBtn.onclick = function (e) { e.preventDefault(); setLand(!landOn); };
+      return box;
+    };
+    landCtl.addTo(map);
+    var boxCtl = L.control({ position: 'bottomleft' }), landBox;
+    boxCtl.onAdd = function () { landBox = L.DomUtil.create('div', 'land-box'); landBox.style.display = 'none'; L.DomEvent.disableClickPropagation(landBox); L.DomEvent.disableScrollPropagation(landBox); L.DomEvent.on(landBox, 'click', L.DomEvent.stopPropagation); return landBox;  /* 누른 버튼이 다시 그려지며 사라져도 지도가 눌리지 않게 */ };
+    boxCtl.addTo(map);
+    function press(b, v) { b.classList.toggle('on', v); b.setAttribute('aria-pressed', String(v)); }
+    function setCad(v) { cadOn = v; press(cadBtn, v); if (v) cad.addTo(map); else map.removeLayer(cad); drawLand(); }
+    function setLand(v) {
+      if (v === landOn) return;
+      landOn = v; press(sumBtn, v); turn++; landMsg = ''; waiting = 0;
+      map.getContainer().classList.toggle('land-mode', v);
+      map.doubleClickZoom[v ? 'disable' : 'enable']();  // 빠르게 두 필지를 누를 때 확대되지 않게
+      if (v) { closeDetail(); if (!cadOn) setCad(true); } else clearLand();
+      drawLand();
+    }
+    function clearLand() { picked.forEach(function (o) { map.removeLayer(o.shape); }); picked = []; }
+    function fmt(v) { return v.toLocaleString('ko-KR', { maximumFractionDigits: 2 }); }
+    function drawLand() {
+      var far = map.getZoom() < LAND_Z;
+      landBox.style.display = cadOn && (landOn || far) ? '' : 'none';
+      if (!landOn) { landBox.innerHTML = '<div class="sum msg">지도를 더 확대하면 필지가 보입니다.</div>'; return; }
+      var known = picked.filter(function (o) { return o.area; }), sum = known.reduce(function (c, o) { return c + o.area; }, 0), lost = picked.length - known.length;
+      var tip = far ? '지도를 더 확대하면 필지가 보이고 누를 수 있습니다.' : waiting ? '조회 중…' : landMsg || (lost ? '면적 미확인 ' + lost + '필지는 합계에서 빠짐' : '');
+      landBox.innerHTML = '<div class="sum"><small>선택 ' + picked.length + '필지 합계</small>' + (picked.length ? '<b>' + fmt(sum) + '㎡ (' + fmt(sum * 0.3025) + '평)</b>' : '<div>더할 필지를 누르세요. 다시 누르면 빠집니다.</div>') + (tip ? '<div class="msg">' + esc(tip) + '</div>' : '') + '</div>' +
+        (picked.length ? '<ul>' + picked.map(function (o, i) { return '<li><span title="' + esc(o.addr) + '">' + esc(o.addr.replace(/^.*[시군구읍면]\s+(?=\S+(동|리|가|로)\s)/, '')) + (o.kind ? ' · ' + esc(o.kind) : '') + '</span><span>' + (o.area ? fmt(o.area) + '㎡' : '미확인') + '</span><button type="button" data-i="' + i + '" aria-label="빼기">✕</button></li>'; }).join('') + '</ul>' : '') +
+        '<div class="foot"><span>토지대장 면적 · 선은 참고용</span>' + (picked.length ? '<button type="button" data-clear="1">모두 지우기</button>' : '') + '</div>';
+      [].forEach.call(landBox.querySelectorAll('[data-i]'), function (x) { x.onclick = function () { dropLand(+x.dataset.i); }; });
+      var c = landBox.querySelector('[data-clear]'); if (c) c.onclick = function () { turn++; waiting = 0; clearLand(); landMsg = ''; drawLand(); };
+    }
+    function dropLand(i) { map.removeLayer(picked[i].shape); picked.splice(i, 1); landMsg = ''; drawLand(); }
+    function jsonp(url) {  // 브이월드는 fetch를 막아 두어 스크립트 방식으로 받음
+      return new Promise(function (ok, no) {
+        var n = 'vw' + Math.random().toString(36).slice(2), el = document.createElement('script');
+        var to = setTimeout(function () { end(); no(new Error('시간 초과')); }, 15000);
+        function end() { clearTimeout(to); el.remove(); window[n] = function () {}; setTimeout(function () { delete window[n]; }, 30000); }
+        window[n] = function (d) { end(); ok(d); };
+        el.onerror = function () { end(); no(new Error('연결 실패')); };
+        el.src = url + '&domain=' + encodeURIComponent(cfg.domain) + '&key=' + encodeURIComponent(cfg.vworld) + '&callback=' + n;
+        document.head.appendChild(el);
+      });
+    }
+    function inRing(x, y, r) { var c = false; for (var i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > y) !== (r[j][1] > y) && x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; }
+    function inside(o, p) { return (o.geo.type === 'Polygon' ? [o.geo.coordinates] : o.geo.coordinates).some(function (poly) { return inRing(p.lng, p.lat, poly[0]) && !poly.slice(1).some(function (h) { return inRing(p.lng, p.lat, h); }); }); }
+    function pickAt(p) {
+      if (map.getZoom() < LAND_Z) { drawLand(); return; }
+      for (var i = 0; i < picked.length; i++) if (inside(picked[i], p)) { dropLand(i); return; }
+      addLand('geomFilter=' + encodeURIComponent('POINT(' + p.lng + ' ' + p.lat + ')'));
+    }
+    function pickPin(d) {
+      if (d.approx) { landMsg = '위치 근사 핀이라 필지를 알 수 없습니다. 지도에서 필지를 누르세요.'; drawLand(); return; }
+      for (var i = 0; i < picked.length; i++) if (picked[i].pnu === d.pnu) { dropLand(i); return; }
+      if (d.pnu) addLand('attrFilter=' + encodeURIComponent('pnu:=:' + d.pnu)); else pickAt(L.latLng(d.lat, d.lng));
+    }
+    function addLand(filter) {
+      var my = turn; waiting++; landMsg = ''; drawLand();
+      jsonp('https://api.vworld.kr/req/data?service=data&request=GetFeature&data=LP_PA_CBND_BUBUN&format=json&size=1&geometry=true&attribute=true&crs=EPSG:4326&' + filter).then(function (g) {
+        var r = g.response;
+        if (r.status === 'NOT_FOUND') throw new Error('이 자리에는 등록된 필지가 없습니다.');
+        if (r.status !== 'OK') throw new Error('필지를 불러오지 못했습니다(' + ((r.error || {}).code || r.status) + ').');
+        var f = r.result.featureCollection.features[0];
+        return jsonp('https://api.vworld.kr/ned/data/ladfrlList?format=json&numOfRows=1&pnu=' + f.properties.pnu).catch(function () { return {}; }).then(function (l) {
+          var v = ((l.ladfrlVOList || {}).ladfrlVOList || [])[0] || {};
+          if (my !== turn) return;  // 조회하는 동안 합산을 끈 경우
+          var i = picked.map(function (o) { return o.pnu; }).indexOf(f.properties.pnu);
+          if (i >= 0) return;
+          picked.push({ pnu: f.properties.pnu, addr: f.properties.addr, kind: v.lndcgrCodeNm || '', area: parseFloat(v.lndpclAr) || 0, geo: f.geometry,
+            shape: L.geoJSON(f.geometry, { interactive: false, style: { color: '#e11d1d', weight: 2, fillColor: '#ffd60a', fillOpacity: 0.4 } }).addTo(map) });
+        });
+      }).catch(function (e) { if (my === turn) landMsg = /필지/.test(e.message) ? e.message : '필지를 불러오지 못했습니다(' + e.message + ').'; })
+        .then(function () { if (my === turn) { waiting--; drawLand(); } });
+    }
+    map.on('zoomend', drawLand);
 
     document.getElementById('search').addEventListener('input', function () { clearTimeout(deb); deb = setTimeout(function () { wantFit = !!document.getElementById('search').value.trim(); apply(); }, 200); });
 
