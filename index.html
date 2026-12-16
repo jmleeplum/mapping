@@ -146,6 +146,13 @@
   .land-box li span:first-child{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .land-box button{ border:0; background:none; color:var(--accent); font:inherit; cursor:pointer; padding:2px 5px; white-space:nowrap; flex-shrink:0; }
   .land-box .foot{ display:flex; justify-content:space-between; align-items:center; gap:6px; padding:5px 6px 6px 11px; border-top:1px solid var(--border); }
+  #addrBox{ display:none; position:fixed; z-index:1400; width:340px; max-width:calc(100vw - 16px); max-height:min(320px,60vh); overflow-y:auto; background:var(--panel); border:1px solid var(--border); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.3); font-size:12.5px; line-height:1.5; }
+  #addrBox.open{ display:block; }
+  #addrBox p{ margin:0; padding:9px 12px; color:var(--text-dim); }
+  #addrBox button{ display:block; width:100%; padding:8px 12px; border:0; border-top:1px solid var(--border); background:none; color:var(--text); font:inherit; text-align:left; cursor:pointer; }
+  #addrBox button:hover, #addrBox button:focus{ background:var(--panel2); }
+  .place i{ position:absolute; left:-13px; top:-13px; width:26px; height:26px; box-sizing:border-box; border:4px solid #111; border-radius:50%; box-shadow:0 0 0 2px #fff, inset 0 0 0 2px #fff; }
+  .place span{ position:absolute; left:0; top:19px; transform:translateX(-50%); padding:3px 8px; border-radius:5px; background:rgba(0,0,0,.8); color:#fff; font-size:12px; font-weight:700; line-height:1.4; white-space:nowrap; }
   .list-ctl{ display:none; }
   .leaflet-bar.list-ctl a{ font-size:18px; font-weight:700; }
   #sideClose{ display:none; align-items:center; justify-content:space-between; padding:8px 12px; border-bottom:1px solid var(--border); font-size:13px; font-weight:700; }
@@ -182,7 +189,8 @@
   <h1 id="title"></h1>
   <span class="count" id="countLabel"></span>
   <button class="ico" id="searchBtn" type="button" title="검색" aria-label="검색"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button>
-  <input id="search" type="search" placeholder="건물명 · 주소 · PNU 검색" aria-label="검색어">
+  <input id="search" type="search" placeholder="건물명 · 주소 (지번은 Enter)" aria-label="검색어" enterkeyhint="search">
+  <div id="addrBox" role="status"></div>
   <button id="lockBtn" title="잠그기(비밀번호 다시 묻기)">잠금</button>
   <button class="ico" id="filterBtn" type="button" title="필터" aria-label="필터" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 5h18l-7 8.5V20l-4-2v-4.5z"/></svg></button>
 </header>
@@ -553,7 +561,7 @@
 
     // 목록: 지금 지도 화면에 보이는 핀과 숫자 원에 묶인 건
     var listEl = document.getElementById('list'), countLabel = document.getElementById('countLabel');
-    var selectedIndex = -1, deb = null, timer = null, drawn = null, wantFit = false;
+    var selectedIndex = -1, deb = null, timer = null, drawn = null, wantFit = false, placeMark = null;
     var passed = [], missing = [], view = [], rendered = 0, rowOf = {};
     function latestSum(d) {
       if (d.r) { var LL = LAYERS[d.layer], v = d.r[0], g = LL.gfa ? v[LL.gfa] : ''; return [v[0] ? (LL.dateLabel ? LL.dateLabel + ' ' : '') + v[0] : '', g ? '연면적 ' + g + '평' : ''].filter(Boolean).join(' · '); }
@@ -561,7 +569,7 @@
       return [r.date, withUnit(r.price, r.priceUnit)].filter(Boolean).join(' · ');
     }
     function apply() {
-      var q = document.getElementById('search').value.trim().toLowerCase();
+      var q = placeMark ? '' : document.getElementById('search').value.trim().toLowerCase();  // 지번으로 이동한 뒤에는 주변 핀이 모두 보이게
       passed = []; missing = [];
       DATA.forEach(function (d, i) { if (passFilters(d) && (!q || d.hay.indexOf(q) >= 0)) (hasLoc(d) ? passed : missing).push(i); });
       countLabel.textContent = '조건에 맞는 ' + (passed.length + missing.length).toLocaleString() + '건';
@@ -768,7 +776,50 @@
     }
     map.on('zoomend', drawLand);
 
-    document.getElementById('search').addEventListener('input', function () { clearTimeout(deb); deb = setTimeout(function () { wantFit = !!document.getElementById('search').value.trim(); apply(); }, 200); });
+    sBox.addEventListener('input', function () { clearPlace(); clearTimeout(deb); deb = setTimeout(function () { wantFit = !!sBox.value.trim(); apply(); }, 200); });
+
+    // ---------- 지번·도로명으로 이동: Enter를 누를 때만 브이월드에 물어봄 ----------
+    map.createPane('place').style.zIndex = 595; map.getPane('place').style.pointerEvents = 'none';  // 핀보다 아래 층
+    var addrBox = document.getElementById('addrBox'), ask = 0;
+    function showAddr(html) {
+      var r = sBox.getBoundingClientRect();
+      addrBox.innerHTML = html; addrBox.classList.toggle('open', !!html);
+      addrBox.style.top = r.bottom + 5 + 'px'; addrBox.style.left = Math.max(8, Math.min(r.left, window.innerWidth - addrBox.offsetWidth - 8)) + 'px';
+    }
+    function clearPlace() { ask++; showAddr(''); if (placeMark) { map.removeLayer(placeMark); placeMark = null; } }
+    function goPlace(o) {
+      clearPlace(); clearTimeout(deb); closeDetail(); sBox.blur(); wantFit = false;
+      placeMark = L.marker([o.lat, o.lng], { pane: 'place', interactive: false, keyboard: false, icon: L.divIcon({ className: 'place', iconSize: [0, 0], html: '<i></i><span>' + esc(o.t.replace(/^\S+\s+/, '')) + '</span>' }) }).addTo(map);
+      map.setView([o.lat, o.lng], Math.max(map.getZoom(), 18), { animate: false });
+      apply();
+    }
+    function tidy(t) { return t.replace(/\(.*?\)/g, ' ').replace(/번지/g, ' ').replace(/산\s+(?=\d)/g, '산').replace(/\s+/g, ' ').trim(); }
+    function askAddr(q, cat) {
+      return jsonp('https://api.vworld.kr/req/search?service=search&request=search&version=2.0&crs=EPSG:4326&size=100&page=1&type=address&format=json&errorformat=json&category=' + cat + '&query=' + encodeURIComponent(q)).then(function (g) {
+        var r = g.response;
+        if (r.status === 'NOT_FOUND') return [];
+        if (r.status !== 'OK') throw new Error((r.error || {}).code || r.status);
+        return r.result.items.map(function (x) { return { t: x.address[cat] || x.address.parcel || x.address.road, lat: +x.point.y, lng: +x.point.x }; });
+      });
+    }
+    function findPlace() {
+      var q = tidy(sBox.value), m = q.match(/^(?:.*\s)?(\S*[가-힣]\d*(동|리|가|로|길))\s*(산?\d+(?:-\d+)?)$/);
+      if (!q) return;
+      if (!m) { if (!DATA.some(function (d) { return d.hay.indexOf(sBox.value.trim().toLowerCase()) >= 0; })) showAddr('<p>지번으로 이동하려면 동(리) 이름과 번지를 함께 적어 주세요. 예: 역삼동 737</p>'); return; }
+      clearPlace(); var my = ask, tail = ' ' + m[1] + ' ' + m[3], cat = /[로길]/.test(m[2]) ? 'road' : 'parcel';
+      q = q.slice(0, q.length - m[3].length).trim() + ' ' + m[3];
+      showAddr('<p>찾는 중…</p>');
+      askAddr(q, cat).then(function (all) {
+        if (my !== ask) return;
+        var same = all.filter(function (o) { return (' ' + tidy(o.t)).slice(-tail.length) === tail; }), list = same.length ? same : all;
+        if (same.length === 1) { goPlace(same[0]); return; }
+        if (!list.length) { showAddr('<p>\'' + esc(q) + '\' 주소를 찾지 못했습니다.</p>'); return; }
+        showAddr('<p>' + (same.length ? '같은 주소가 여러 곳입니다. 고르세요.' : '입력한 주소와 똑같은 곳은 없습니다. 비슷한 주소:') + '</p>' + list.map(function (o, i) { return '<button type="button" data-i="' + i + '">' + esc(o.t) + '</button>'; }).join(''));
+        [].forEach.call(addrBox.querySelectorAll('button'), function (x) { x.onclick = function () { goPlace(list[+x.dataset.i]); }; });
+      }).catch(function (e) { if (my === ask) showAddr('<p>브이월드에서 주소를 찾지 못했습니다(' + esc(e.message) + '). 잠시 뒤 다시 해 주세요.</p>'); });
+    }
+    sBox.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); findPlace(); } });
+    document.addEventListener('pointerdown', function (e) { if (addrBox.classList.contains('open') && !addrBox.contains(e.target) && e.target !== sBox) showAddr(''); }, true);
 
     apply();
     var pts = DATA.filter(hasLoc).map(function (d) { return [d.lat, d.lng]; });
